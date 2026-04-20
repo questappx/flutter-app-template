@@ -1,0 +1,170 @@
+{
+  "@@locale": "en",
+  "appTitle": "Blue Courage",
+  "navHome": "Home",
+  "navAskAi": "Ask AI",
+  "navTraining": "Training",
+  "navReports": "Reports",
+  "navProfile": "Profile",
+  "reportsTitle": "Reports",
+  "reportsPlaceholder": "Your progress reports will appear here.",
+  "onboardingWelcomeTitle": "Welcome to\nBlue Courage",
+  "onboardingStart": "Start",
+  "onboardingTrackRecoveryTitle": "Track Your\nRecovery",
+  "onboardingAiPoweredMotivation": "AI-Powered Motivation",
+  "onboardingBuildDiscipline": "Build discipline,",
+  "onboardingTrainPurposeTitle": "Train with\nPurpose",
+  "onboardingGrowCommunity": "Grow With Community",
+  "onboardingSetYourGoal": "Set Your Goal",
+  "onboardingNext": "Next",
+  "onboardingMeetPrefix": "Meet ",
+  "onboardingMeetName": "Jordan",
+  "onboardingTrainerSubtitle": "Your AI Master Trainer\navailable 24/7.",
+  "onboardingChipAiMasterBlueCoverage": "AI Master Blue Coverage",
+  "onboardingSignIn": "Sign In",
+  "onboardingDontHaveAccount": "Don't have an account? ",
+  "onboardingSignUp": "Sign Up",
+  "authGetStartedHeadline": "Your New Running Buddy is\nAI-Powered",
+  "authGetStartedBody": "Get real-time feedback, post-run insights, and tailored goals made just for you — no guesswork, just results.",
+  "authContinueWithGoogle": "Continue with Google",
+  "authContinueWithApple": "Continue with Apple",
+  "authOrSignInWith": "Or sign in with",
+  "authSignInWithEmail": "Sign in with Email",
+  "authDontHaveAccount": "Don't have an account? ",
+  "authSignUp": "Sign Up",
+  "authSignInWelcomeTitle": "Welcome Back!",
+  "authSignInWelcomeSubtitle": "Please sign in to your account",
+  "authEmailFieldHint": "Fatima@runningapp.com",
+  "authPasswordFieldHint": "********",
+  "authRememberMe": "Remember me",
+  "authForgotPassword": "Forgot Password?",
+  "authenticationAppBarTitle": "Authentication",
+  "authWelcomeBack": "Welcome back",
+  "authSignInSubtitle": "Sign in to continue your training journey.",
+  "authEmailLabel": "E-mail or Username",
+  "authPasswordLabel": "Password",
+  "authSigningIn": "Signing In...",
+  "authSignIn": "Sign In",
+  "authUnableToLogin": "Unable to login. Please try again.",
+  "authCredentialsIncorrect": "Your email or password is incorrect",
+  "authEmailRequired": "Please enter your email or username",
+  "authPasswordRequired": "Please enter your password",
+  "authWarningBannerIconSemantics": "Error",
+  "authLoginSuccessTitle": "Login Successful! ✨",
+  "authLoginSuccessSemanticsLabel": "Login successful",
+  "authLoginSuccessContinue": "Continue",
+  "authSignUpWelcomeTitle": "Welcome, Runner!",
+  "authSignUpWelcomeSubtitle": "Please create your account",
+  "authFullNameLabel": "Full Name",
+  "authFullNameFieldHint": "Fatima",
+  "authFullNameRequired": "Please enter your full name",
+  "authSignUpEmailLabel": "E-mail",
+  "authConfirmPasswordLabel": "Confirm Password",
+  "authConfirmPasswordRequired": "Please confirm your password",
+  "authSignUpCta": "Sign Up",
+  "authHaveAccountPrompt": "Have an account? ",
+  "authInvalidEmailBanner": "Your email is invalid",
+  "authPasswordMismatch": "Passwords do not match",
+  "homeTitle": "Home",
+  "homeDailyGoal": "Daily Goal",
+  "homeDailyGoalSubtitle": "Your progress today",
+  "homeQuickActions": "Quick Actions",
+  "homeAskAi": "Ask AI",
+  "homeFindPair": "Find Pair",
+  "homeOverview": "Overview",
+  "askAiTitle": "Ask AI",
+  "askAiWhatHelp": "What do you need help with?",
+  "askAiPromptHint": "Create a speed and endurance plan for this week.",
+  "askAiGenerating": "Generating...",
+  "askAiGeneratePlan": "Generate Plan",
+  "askAiResponseTitle": "AI Response",
+  "askAiResponsePlaceholder": "Your response will appear here.",
+  "askAiSuggestedPlan": "Suggested plan for \"{prompt}\": warm-up 10 min, technique drills, and cooldown.",
+  "@askAiSuggestedPlan": {
+    "placeholders": {
+      "prompt": {
+        "type": "String"
+      }
+    }
+  },
+  "trainingProgramsTitle": "Training Programs",
+  "programStrengthBuilder": "Strength Builder",
+  "programMobilityFocus": "Mobility Focus",
+  "programBeginnerEndurance": "Beginner Endurance",
+  "trainingProgramWeeksSubtitle": "4 weeks program",
+  "viewDetails": "View details",
+  "trainingOverviewTitle": "Training Overview",
+  "trainingProgramSummaryTitle": "Program Summary",
+  "trainingOverviewSummary": "This plan combines conditioning, mobility, and skill sessions across 4 weeks.",
+  "trainingThisWeekTitle": "This Week",
+  "trainingWeekMon": "Mon - Cardio + Core",
+  "trainingWeekWed": "Wed - Strength + Mobility",
+  "trainingWeekFri": "Fri - Endurance Intervals",
+  "trainingPairCta": "Pair for this training",
+  "pairingTitle": "Pairing",
+  "pairingFindPartnerTitle": "Find a partner",
+  "pairingFindPartnerSubtitle": "Get matched by level and schedule",
+  "pairingSearching": "Searching...",
+  "pairingFindPartner": "Find partner",
+  "pairingMatchResult": "Match Result",
+  "pairingNoMatch": "No active match yet.",
+  "pairingPairedWith": "You are paired with {name}",
+  "@pairingPairedWith": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "profileTitle": "Profile",
+  "profileAthleteTitle": "Athlete Profile",
+  "profileStatsTitle": "Stats",
+  "profileNameLine": "Name: {name}",
+  "@profileNameLine": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "profileLevelLine": "Level: {level}",
+  "@profileLevelLine": {
+    "placeholders": {
+      "level": {
+        "type": "String"
+      }
+    }
+  },
+  "profileWeeklyGoalLine": "Weekly Goal: {count} sessions",
+  "@profileWeeklyGoalLine": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "profileProgramsLine": "Programs: {count}",
+  "@profileProgramsLine": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "profileStreakLine": "Streak: {days} days",
+  "@profileStreakLine": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "profilePairsLine": "Pairs: {count}",
+  "@profilePairsLine": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}
