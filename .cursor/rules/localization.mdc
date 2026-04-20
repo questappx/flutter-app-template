@@ -1,0 +1,15 @@
+---
+description: Flutter app copy must go through ARB + AppLocalizations (English template for now).
+globs: lib/**/*.dart
+alwaysApply: false
+---
+
+# Localization (Blue Courage)
+
+- User-visible strings belong in `lib/l10n/app_en.arb`, not inline in widgets.
+- Read them with `AppLocalizations.of(context)!` from `package:blue_courage/l10n/app_localizations.dart`.
+- After editing ARB files, run `flutter gen-l10n` and commit the generated files under `lib/l10n/`.
+- Use ARB placeholders for dynamic segments; avoid string concatenation for sentences.
+- Domain and data layers stay free of `AppLocalizations`; map to localized messages in presentation.
+
+The app is **English-only for now** (`locale: Locale('en')` in `main.dart`), but strings still live in ARB so additional locales can be added later without refactors.

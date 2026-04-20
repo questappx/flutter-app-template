@@ -1,0 +1,498 @@
+---
+description: Flutter web admin portal — architecture, RBAC, routing, UI tokens, error handling, testing, performance
+globs: lib/**/*.dart
+alwaysApply: false
+---
+
+> **Codex review gate (scoped)**
+> Apply this gate only for tasks covered by this rule scope (`lib/**/*.dart` admin portal work).
+> Do not apply this gate to unrelated files or non-admin tasks.
+> After finishing scoped work, stop and say:
+> "I'm done — please review this with Codex before we proceed."
+> Do not move to the next scoped task until review is confirmed.
+
+---
+
+# Admin portal conventions
+
+## 1. Architecture
+
+### Layer structure
+Organize every feature under `lib/features/<feature>/` with strict layer separation.
+Shared code lives in `lib/core/`. No feature may import from another feature's `data/` or `presentation/` layer directly — cross-feature communication happens through `domain/` entities or shared core services only.
+
+```
+lib/
+├── core/
+│   ├── branding/          # Web tab title, favicon hooks
+│   ├── di/                # GetIt + Riverpod wiring — injection.dart
+│   ├── error/             # Failure base classes, AppException
+│   ├── form/              # Schema-driven dynamic_form.dart
+│   ├── localization/      # ARB files, l10n_route_titles.dart
+│   ├── network/           # Dio client, interceptors, NetworkInfo
+│   ├── router/            # app_router.dart, admin_route_registry.dart
+│   ├── theme/             # app_theme.dart, PortalAppearance, tokens
+│   ├── utils/             # Extensions, helpers — no Flutter imports in pure utils
+│   └── widgets/           # admin_data_table.dart, shared components
+├── features/
+│   └── <feature>/
+│       ├── data/
+│       │   ├── datasources/   # Remote + local — abstract class + impl
+│       │   ├── models/        # DTOs with fromJson/toJson, toDomain()
+│       │   └── repositories/  # Implements domain interface
+│       ├── domain/
+│       │   ├── entities/      # Pure Dart, no Flutter, no json_serializable
+│       │   ├── policies/      # Permission-aware business rules
+│       │   ├── repositories/  # Abstract interfaces only
+│       │   └── usecases/      # One file per use case
+│       └── presentation/
+│           ├── pages/         # One file per route — thin, delegates to widgets
+│           ├── providers/     # Notifier + provider in same file, colocated
+│           └── widgets/       # Feature-specific reusable widgets
+└── main.dart
+```
+
+### Dependency rule (hard)
+- `domain/` must never import from `data/` or `presentation/`
+- `data/` may import `domain/` only
+- `presentation/` may import `domain/` and `core/`
+- No `BuildContext` in `domain/` or `data/` — ever
+- No Flutter SDK imports in `domain/entities/`, `domain/usecases/`, or `core/utils/`
+
+### Dependency injection
+Register all services in `lib/core/di/injection.dart` by feature block. Use **GetIt** for data/domain layers and expose to Riverpod via bridge providers. Prefer `registerLazySingleton` for services, `registerFactory` for use cases that hold no state.
+
+```dart
+// Feature block pattern in injection.dart
+void _registerAuthFeature() {
+  getIt
+    ..registerLazySingleton<AuthRemoteDataSource>(
+        () => AuthRemoteDataSourceImpl(client: getIt()))
+    ..registerLazySingleton<AuthRepository>(
+        () => AuthRepositoryImpl(remote: getIt(), networkInfo: getIt()))
+    ..registerFactory(() => LoginUseCase(getIt()))
+    ..registerFactory(() => LogoutUseCase(getIt()));
+}
+```
+
+---
+
+## 2. Routing and RBAC
+
+### Route registration
+Admin routes live under `/admin/...`. Auth screens under `/auth/...`.
+Register every new screen in **both** places or the build will be considered incomplete:
+
+1. `lib/core/router/app_router.dart` — GoRouter `GoRoute` definition
+2. `lib/core/router/admin_route_registry.dart` — `RouteMeta` entry
+
+```dart
+// RouteMeta required fields — never omit requiredPermission on admin routes
+RouteMeta(
+  path: '/admin/users',
+  titleKey: AppRouteKeys.users,           // l10n key, not a raw string
+  requiredPermission: Permission.viewUsers,
+  showInSidebar: true,
+  sidebarParentId: 'admin',
+  fullscreenLayout: false,                // explicit, not omitted
+)
+```
+
+### RBAC rule (hard)
+Every protected route **must** declare `requiredPermission`. Hiding the sidebar entry alone is not sufficient — the redirect guard in `app_router.dart` reads `RouteMeta` and must also block direct URL access. If a route has no permission requirement, declare `requiredPermission: Permission.none` explicitly so the intent is clear and auditable.
+
+### Sidebar
+Sidebar entries come from `lib/features/admin_shell/domain/admin_menu_node.dart`. Keep menu paths aligned with GoRouter paths — the path is the single source of truth. Do not hardcode route strings in widgets; reference `AdminRoutes.<routeName>` constants.
+
+### Session and router refresh
+`sessionProvider` (Riverpod) drives GoRouter's `refreshListenable`. After any login, logout, or permission change, the router redirect evaluates all active routes automatically. Do not call `context.go()` to force a redirect — mutate session state and let the redirect fire.
+
+---
+
+## 3. State management (Riverpod)
+
+### Provider selection guide
+| Scenario | Use |
+|---|---|
+| Single async fetch, no mutations | `FutureProvider` |
+| Stream (real-time data) | `StreamProvider` |
+| Complex async with mutations | `AsyncNotifier` |
+| Sync state with logic | `Notifier` |
+| Computed / derived value | `Provider` (read-only) |
+| Parameterised (e.g. by ID) | `.family` variant |
+
+### State shape
+Use `@freezed` for all non-trivial state. Avoid raw primitives as state for screens.
+
+```dart
+@freezed
+class UsersState with _$UsersState {
+  const factory UsersState({
+    @Default([]) List<UserEntity> users,
+    @Default(false) bool isSubmitting,
+    Failure? failure,
+  }) = _UsersState;
+}
+```
+
+### Async pattern
+```dart
+class UsersNotifier extends AsyncNotifier<UsersState> {
+  @override
+  Future<UsersState> build() async {
+    final result = await ref.read(getUsersProvider).call(NoParams());
+    return result.fold(
+      (f) => UsersState(failure: f),
+      (users) => UsersState(users: users),
+    );
+  }
+
+  Future<void> deleteUser(String id) async {
+    state = const AsyncLoading();
+    final result = await ref.read(deleteUserProvider).call(DeleteUserParams(id));
+    state = AsyncData(
+      result.fold(
+        (f) => state.requireValue.copyWith(failure: f),
+        (_) => state.requireValue.copyWith(
+          users: state.requireValue.users.where((u) => u.id != id).toList(),
+          failure: null,
+        ),
+      ),
+    );
+  }
+}
+```
+
+### Rules
+- Business logic belongs in the `Notifier`, never in a `Widget`
+- Use `ref.listen` for side effects (navigation, snackbars) — never inside `build()`
+- Use `select` to prevent unnecessary rebuilds: `ref.watch(provider.select((s) => s.isSubmitting))`
+- Do not call `ref.read(provider)` inside `build()` — that is `ref.watch()`
+- `ref.read()` is for one-time reads inside callbacks and notifier methods only
+
+---
+
+## 4. Error handling
+
+### Failure hierarchy
+```dart
+// core/error/failures.dart
+abstract class Failure extends Equatable {
+  final String message;
+  const Failure(this.message);
+  @override List<Object> get props => [message];
+}
+
+class ServerFailure extends Failure {
+  const ServerFailure([super.message = 'A server error occurred.']);
+}
+
+class NetworkFailure extends Failure {
+  const NetworkFailure([super.message = 'No internet connection.']);
+}
+
+class CacheFailure extends Failure {
+  const CacheFailure([super.message = 'Local data unavailable.']);
+}
+
+class UnauthorisedFailure extends Failure {
+  const UnauthorisedFailure([super.message = 'You do not have permission.']);
+}
+
+class ValidationFailure extends Failure {
+  final Map<String, String> fieldErrors;
+  const ValidationFailure(super.message, {this.fieldErrors = const {}});
+  @override List<Object> get props => [message, fieldErrors];
+}
+
+class NotFoundFailure extends Failure {
+  const NotFoundFailure([super.message = 'Resource not found.']);
+}
+```
+
+### Repository error mapping
+Every repository implementation must catch at the boundary and return `Left(Failure)`. Never let raw exceptions propagate to providers.
+
+```dart
+@override
+Future<Either<Failure, UserEntity>> getUser(String id) async {
+  if (!await networkInfo.isConnected) return Left(const NetworkFailure());
+  try {
+    final dto = await remoteDataSource.getUser(id);
+    await localDataSource.cacheUser(dto);
+    return Right(dto.toDomain());
+  } on UnauthorisedException {
+    return Left(const UnauthorisedFailure());
+  } on NotFoundException {
+    return Left(const NotFoundFailure());
+  } on ServerException catch (e) {
+    return Left(ServerFailure(e.message));
+  } on CacheException {
+    return Left(const CacheFailure());
+  }
+}
+```
+
+### UI error display
+Never render raw `failure.toString()` to the user. Map each `Failure` subtype to a localised, user-friendly message through `FailureMessageMapper` in `core/error/`. Log the original error via your analytics/logging service before mapping.
+
+---
+
+## 5. Theme and design tokens
+
+### Hard rules
+- No raw hex colours anywhere in `lib/features/` or `lib/core/widgets/`
+- No raw `EdgeInsets`/`double` magic numbers for spacing — use `context.spacing`
+- No one-off `TextStyle(...)` — use `Theme.of(context).textTheme.*`
+- Use `context.adminShell` for shell-specific tokens (sidebar width, header height)
+- All theme mutations go through `PortalAppearance` in `lib/core/theme/app_theme.dart`
+
+```dart
+// Correct
+Container(
+  padding: EdgeInsets.all(context.spacing.md),
+  color: Theme.of(context).colorScheme.surface,
+  child: Text('Label', style: Theme.of(context).textTheme.bodyMedium),
+)
+
+// Wrong — rejected in review
+Container(
+  padding: const EdgeInsets.all(16),
+  color: const Color(0xFF1E1E2E),
+  child: Text('Label', style: TextStyle(fontSize: 14)),
+)
+```
+
+### Portal chrome
+App name, accent seed, optional favicon URL, and optional sidebar logo are configured exclusively via `PortalAppearance`. Web tab title and favicon hooks live under `lib/core/branding/`. Do not mutate these at runtime outside of `PortalAppearance`.
+
+---
+
+## 6. Localisation
+
+- All user-visible strings go through `AppLocalizations` — no raw string literals in widgets
+- Route title keys use `l10n_route_titles.dart` constants, not inline strings
+- New strings must be added to all ARB files before the PR can be reviewed
+- Pluralisation uses ICU message format in ARB — do not concatenate strings to fake plurals
+- Date/time formatting uses `intl` package locale-aware formatters — never `DateTime.toString()`
+
+---
+
+## 7. Reusable systems
+
+### Tables
+Extend `AdminDataTable` from `lib/core/widgets/admin_data_table.dart`. Never copy-paste `DataTable` for new screens. If the base component lacks a capability, add it there so all tables benefit.
+
+### Forms
+Prefer schema-driven `DynamicForm` (`lib/core/form/dynamic_form.dart`) for settings-style and CRUD screens. Use hand-crafted form widgets only when layout complexity genuinely cannot be expressed as a schema — document why with a `// NOTE:` comment.
+
+### Media
+All image/file selection and upload goes through the `media` feature repository (`MediaRepository`). No screen may construct a remote URL ad-hoc or use `dart:html` file APIs directly.
+
+---
+
+## 8. Code quality standards
+
+### Naming conventions
+| Artefact | Convention | Example |
+|---|---|---|
+| Files | `snake_case` | `user_list_page.dart` |
+| Classes | `PascalCase` | `UserListPage` |
+| Providers | `camelCase` + `Provider` suffix | `userListProvider` |
+| Notifiers | `PascalCase` + `Notifier` suffix | `UserListNotifier` |
+| Use cases | verb + noun | `GetUserList`, `DeleteUser` |
+| Entities | noun, no suffix | `UserEntity` |
+| DTOs | noun + `Model` | `UserModel` |
+| Test files | mirror `lib/` path | `test/features/users/...` |
+
+### Import ordering (enforced by linter)
+```dart
+// 1. Dart SDK
+import 'dart:async';
+// 2. Flutter SDK
+import 'package:flutter/material.dart';
+// 3. Third-party packages (alphabetical)
+import 'package:dartz/dartz.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+// 4. Project imports (alphabetical)
+import 'package:admin_portal/core/error/failures.dart';
+import 'package:admin_portal/features/users/domain/entities/user_entity.dart';
+```
+
+### Function and class size
+- Functions: ≤ 30 lines. Extract to named helpers if longer.
+- Widgets: ≤ 80 lines in `build()`. Extract sub-widgets to named `Widget` methods or private classes.
+- Files: ≤ 300 lines. If longer, split by responsibility.
+
+### Async safety
+- Never use `BuildContext` across an `await` gap without checking `mounted`
+- Always guard: `if (!mounted) return;` after every `await` in a `State` method
+- In `Notifier`/`AsyncNotifier`, context is never available — pass data through state, not context
+
+### `const` discipline
+- Every widget constructor must be `const` where possible
+- Use `const` for all `EdgeInsets`, `BorderRadius`, `TextStyle`, `Color` literals
+- Run `dart fix --apply` before committing to catch missing `const`
+
+### Null safety
+- No `!` force-unwrap outside of test files without a `// safe: <reason>` comment
+- Prefer early returns over deeply nested null checks
+- Use `?.` and `??` for optional chaining, not null checks followed by `!`
+
+---
+
+## 9. Code generation
+
+Run after adding any `@freezed`, `@JsonSerializable`, or `@riverpod` annotation:
+
+```bash
+dart run build_runner build --delete-conflicting-outputs
+```
+
+**Rules:**
+- Never manually edit `.freezed.dart` or `.g.dart` files
+- Never commit with missing or stale generated files — CI will fail on this
+- Always add the `part` directive before running: `part 'file.freezed.dart';`
+- If `build_runner` errors, check: circular imports, missing `part` directives, conflicting outputs from a previous run
+
+---
+
+## 10. Testing
+
+### Setup (run before every test suite)
+```dart
+setUp(() async {
+  SharedPreferences.setMockInitialValues({});
+  await getIt.reset();
+  // Do NOT call configureDependencies() — override providers with mocks instead
+});
+```
+
+### File structure mirrors `lib/`
+```
+lib/features/users/domain/usecases/get_user_list.dart
+→ test/features/users/domain/usecases/get_user_list_test.dart
+```
+
+### Mock pattern (mocktail — no codegen)
+```dart
+// test/features/users/mocks.dart
+class MockUserRepository extends Mock implements UserRepository {}
+class MockGetUserList extends Mock implements GetUserList {}
+```
+
+### Test structure (strict)
+```dart
+group('GetUserList', () {
+  late MockUserRepository mockRepo;
+  late GetUserList sut;                    // sut = system under test
+
+  setUp(() {
+    mockRepo = MockUserRepository();
+    sut = GetUserList(mockRepo);
+  });
+
+  group('call()', () {
+    test(
+      'GIVEN connected WHEN repo returns users THEN returns Right(list)',
+      () async {
+        when(() => mockRepo.getUserList()).thenAnswer((_) async => Right(tUsers));
+        final result = await sut(NoParams());
+        expect(result, Right(tUsers));
+        verify(() => mockRepo.getUserList()).called(1);
+        verifyNoMoreInteractions(mockRepo);
+      },
+    );
+
+    test(
+      'GIVEN connected WHEN repo returns ServerFailure THEN returns Left',
+      () async {
+        when(() => mockRepo.getUserList())
+            .thenAnswer((_) async => Left(const ServerFailure()));
+        final result = await sut(NoParams());
+        expect(result, Left(const ServerFailure()));
+      },
+    );
+
+    test(
+      'GIVEN no connection WHEN called THEN returns Left(NetworkFailure)',
+      () async {
+        when(() => mockRepo.getUserList())
+            .thenAnswer((_) async => Left(const NetworkFailure()));
+        final result = await sut(NoParams());
+        expect(result, Left(const NetworkFailure()));
+      },
+    );
+  });
+});
+```
+
+### Widget tests
+Wrap with `ProviderScope` overrides — never call `configureDependencies()`:
+
+```dart
+await tester.pumpWidget(
+  ProviderScope(
+    overrides: [
+      userListProvider.overrideWith(() => FakeUserListNotifier()),
+    ],
+    child: const MaterialApp(home: UserListPage()),
+  ),
+);
+```
+
+### Coverage thresholds
+| Layer | Minimum |
+|---|---|
+| `domain/usecases/` | 95 % |
+| `domain/entities/` | 100 % |
+| `data/repositories/` | 85 % |
+| `presentation/providers/` | 75 % |
+| `presentation/pages/` | 60 % |
+
+Run coverage: `flutter test --coverage && genhtml coverage/lcov.info -o coverage/html`
+
+### Cleanup discipline
+- Delete any `*_temp_test.dart` or `*_scratch_test.dart` files before committing
+- Remove all `print()` from test files
+- Every test file must contain at least one `expect()` — files with zero assertions are rejected in review
+
+---
+
+## 11. Performance (web-specific)
+
+- Use `const` constructors — Flutter web's renderer cannot tree-shake non-const widgets as efficiently
+- Paginate all lists > 50 items using the shared `PaginatedDataSource` abstraction
+- Use `ListView.builder` / `SliverList` — never `Column` inside `SingleChildScrollView` for long lists
+- Isolate heavy computation with `compute()` — JSON decoding of large payloads should never run on the UI thread
+- Cache network responses at the repository layer with a TTL strategy; do not re-fetch on every `build()`
+- Lazy-load feature routes with GoRouter's `pageBuilder` — do not import all feature pages from `main.dart`
+- Profile with Flutter DevTools before marking any screen as "done" if it involves a list, chart, or data table
+
+---
+
+## 12. Web-specific rules
+
+- No `dart:io` imports anywhere — use `dart:html` only inside platform-conditional files (`*.web.dart`)
+- Abstract all platform-specific code behind an interface in `core/platform/`; provide a web implementation and a stub for non-web (for test environments)
+- Tab title and favicon are set via `core/branding/` hooks — never via raw `dart:html` `document.title` calls in feature code
+- `window.location` and URL manipulation go through GoRouter only — no direct `dart:html` navigation
+- Responsive breakpoints are defined in `core/theme/breakpoints.dart` — use `context.isDesktop`, `context.isTablet` extensions, not `MediaQuery.of(context).size.width > 1024` inline
+
+---
+
+## 13. Commit and PR checklist
+
+Before raising a PR, verify all of the following:
+
+- [ ] `dart analyze` passes with zero warnings
+- [ ] `dart fix --apply` has been run (no leftover suggestions)
+- [ ] `build_runner` output is up to date and committed
+- [ ] All new routes registered in both `app_router.dart` and `admin_route_registry.dart`
+- [ ] All new strings added to all ARB files
+- [ ] No raw hex colours or magic spacing numbers in feature code
+- [ ] Test coverage meets thresholds for all changed layers
+- [ ] No `print()` statements in production code
+- [ ] No force-unwrap `!` without a `// safe:` comment
+- [ ] `BuildContext` not used across async gaps without `mounted` check
+- [ ] All temporary/scratch test files deleted

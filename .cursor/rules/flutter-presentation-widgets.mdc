@@ -1,0 +1,22 @@
+---
+description: Reusable UI in presentation lives in small widget files; pages stay thin.
+globs: lib/**/presentation/**/*.dart
+alwaysApply: false
+---
+
+# Presentation widgets (Blue Courage)
+
+- **Pages stay thin.** Route-level widgets (`*_page.dart`) should orchestrate state, providers, and layout—not host large private `Widget _buildX()` trees or reusable field implementations.
+- **Reuse → dedicated file.** If a control appears on more than one screen (e.g. sign-in and sign-up), or is clearly reusable (auth icon text field, social pill button), put it under that feature’s `presentation/widgets/` as a **focused** widget (single responsibility, one public widget per file unless tightly coupled).
+- **Keep widgets light.** Prefer **parameters + composition** over inheritance. Avoid embedding navigation, repositories, or heavy business logic inside reusable widgets; pass `VoidCallback?`, `ValueChanged<T>?`, `FocusNode`, `TextEditingController`, etc. from the parent.
+- **Naming.** Use concrete names: `auth_icon_text_field.dart` → `AuthIconTextField`, not vague `custom_input.dart`.
+- **Shared across features** only when truly generic: then place under `lib/core/widgets/` and keep the same “small surface area” rule.
+
+## Business logic vs UI (Clean Architecture + Riverpod)
+
+- **Pages (`*_page.dart`)** own **layout, `BuildContext`, controllers/focus nodes, and navigation side-effects** (e.g. `go_router`, dialogs). They **do not** own validation rules, use-case orchestration, or repository calls beyond one-line `ref.read(...notifier).method()`.
+- **Pure rules** (e.g. “email non-empty”, “passwords match”) live in **`domain/`** as small types or `abstract final class ...` helpers with **no Flutter imports**. Example: `SignInCredentialsPolicy` + `SignInClientValidation`.
+- **Screen orchestration** (merge client validation + auth notifier, clear errors on edit) lives in **`presentation/providers/`** as **`Notifier` / `AsyncNotifier`** (often `autoDispose` for route-scoped form state). Example: `SignInFormNotifier` + `signInFormProvider`.
+- **Auth/session** and remote sign-in stay in a dedicated notifier (e.g. `AuthNotifier`) that calls **use cases** registered via `core/di` / `Provider`.
+- **Mapping domain outcomes → localized strings** may live in the presentation layer (`extension` on domain enums using `AppLocalizations`), never in `domain/` or `data/`.
+- When adding a new form screen, follow the same split: **policy in domain**, **Riverpod notifier for form + submission wiring**, **page stays thin**.
